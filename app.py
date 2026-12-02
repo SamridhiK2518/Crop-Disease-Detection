@@ -4,7 +4,7 @@ Run:
     python app.py
 Then open http://127.0.0.1:5000
 """
-
+import time 
 import io
 import json
 import os
@@ -67,8 +67,14 @@ def predict():
     except (UnidentifiedImageError, OSError):
         return jsonify({"error": "That file is not a valid image."}), 400
 
-    arr = np.expand_dims(np.array(img, dtype="float32"), axis=0)  # rescaling is inside the model
-    probs = model.predict(arr, verbose=0)[0]
+    start_time = time.time()
+
+    arr = np.asarray(img, dtype=np.float32)[np.newaxis, ...]
+
+    predictions = model(arr, training=False)
+    probs = predictions.numpy()[0]
+
+    print(f"Prediction time: {time.time() - start_time:.2f} seconds")
 
     top_idx = probs.argsort()[::-1][:3]
     top3 = []
@@ -102,7 +108,6 @@ def predict():
 @app.errorhandler(413)
 def too_large(_):
     return jsonify({"error": "Image is too large. Maximum size is 5 MB."}), 413
-
 
 load_model()
 
