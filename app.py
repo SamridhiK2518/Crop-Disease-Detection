@@ -12,6 +12,7 @@ import os
 import numpy as np
 from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError
+import tensorflow as tf
 
 from disease_info import get_info
 
@@ -29,16 +30,40 @@ class_names = []
 
 
 def load_model():
-    """Load the trained CNN once at startup."""
+    """Load and validate the trained CNN once at startup."""
     global model, class_names
-    if not (os.path.exists(MODEL_PATH) and os.path.exists(CLASSES_PATH)):
+
+    if not os.path.exists(MODEL_PATH):
         print("WARNING: Trained model not found. Run train_model.py first.")
         return
-    import tensorflow as tf
+    if not os.path.exists(CLASSES_PATH):
+        print("WARNING: Class names file not found. Run train_model.py first.")
+        return
 
-    model = tf.keras.models.load_model(MODEL_PATH)
-    with open(CLASSES_PATH) as f:
-        class_names = json.load(f)
+    # Use a single thread for each operation to keep memory and CPU use low.
+    tf.config.threading.set_intra_op_parallelism_threads(1)
+    tf.config.threading.set_inter_op_parallelism_threads(1)
+
+    loaded_model = tf.keras.models.load_model(MODEL_PATH)
+    with open(CLASSES_PATH, encoding="utf-8") as f:
+        loaded_classes = json.load(f)
+
+    if not isinstance(loaded_classes, list) or not loaded_classes:
+        raise ValueError("class_names.json must contain a non-empty list of class names")
+
+    model = loaded_model
+    class_names = loaded_classes
+
+    # Validate that the model and class list describe the same number of outputs.
+    output_shape = model.output_shape
+    if isinstance(output_shape, (tuple, list)):
+        output_units = output_shape[-1]
+        if isinstance(output_units, int) and output_units != len(class_names):
+            raise ValueError(
+                f"Model outputs {output_units} classes, but class_names.json contains "
+                f"{len(class_names)} names"
+            )
+
     print(f"Model loaded with {len(class_names)} classes.")
 
 
